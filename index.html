@@ -447,6 +447,12 @@ footer.pub-footer{ border-top:1px solid var(--border); padding:44px 0 28px; marg
 .quiz-opt.wrong{ border-color:var(--danger); background:rgba(255,107,107,0.08); }
 .video-wrap{ position:relative; padding-top:56.25%; border-radius:12px; overflow:hidden; margin-bottom:22px; border:1px solid var(--border); max-width:740px; }
 .video-wrap iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
+
+/* ---------- Botón flotante de soporte ---------- */
+.support-fab{ position:fixed; right:22px; bottom:22px; z-index:90; display:inline-flex; align-items:center; gap:8px; padding:12px 18px; border-radius:999px; border:1px solid var(--accent); background:var(--bg-1); color:var(--accent); font-family:var(--font-d); font-weight:600; font-size:0.88rem; box-shadow:0 8px 30px rgba(0,0,0,0.45); transition:background .15s ease, color .15s ease; }
+.support-fab:hover{ background:var(--accent); color:#05080A; }
+.support-dot{ position:absolute; top:-3px; right:-3px; width:12px; height:12px; border-radius:50%; background:var(--danger); border:2px solid var(--bg); }
+@media (max-width:720px){ .support-fab{ right:14px; bottom:14px; padding:12px; } .support-fab span{ display:none; } }
 </style>
 <!-- Supabase JS SDK — used only if you fill in SUPABASE_CONFIG below in the script -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -687,7 +693,8 @@ function seedDB(){
       { userId:'cand1', id:'n5', text:'Tu perfil tiene 85% de completitud. Complétalo para mejorar tu Match.', fecha:days(7), leida:true }
     ],
     savedJobs: { cand1: ['job6'] },
-    progress: []
+    progress: [],
+    hidden: {}
   };
 }
 
@@ -699,7 +706,7 @@ var syncSnap = {};
 
 function genId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function fmtDate(iso){ try{ return new Date(iso).toLocaleDateString('es-CO',{day:'2-digit',month:'short'}); }catch(e){ return ''; } }
-function emptyRemoteDB(){ return {session:null, isAdmin:false, candidates:[], companies:[], jobs:[], applications:[], threads:[], notifications:[], savedJobs:{}, progress:[]}; }
+function emptyRemoteDB(){ return {session:null, isAdmin:false, candidates:[], companies:[], jobs:[], applications:[], threads:[], notifications:[], savedJobs:{}, progress:[], hidden:{}}; }
 
 /* ---------- Modo local (sin Supabase): todo en localStorage, como antes ---------- */
 function loadDB(cb){
@@ -710,6 +717,7 @@ function loadDB(cb){
     }catch(e){ db = seedDB(); }
     db.session = null;
     if(!db.progress) db.progress = [];
+    if(!db.hidden) db.hidden = {};
     cb && cb();
     return;
   }
@@ -756,11 +764,12 @@ var SYNC_DEFS = {
   threads:      { rows:function(){ return db.threads.map(threadRow); } },
   messages:     { insertOnly:true, rows:function(){ var out=[]; db.threads.forEach(function(t){ (t.messages||[]).forEach(function(m){ if(!m.id) m.id=genId('m'); out.push({id:m.id, thread_id:t.id, sender_role:m.from, body:m.text}); }); }); return out; } },
   notifications:{ rows:function(){ return db.notifications.map(notifRow); } },
+  hidden:       { table:'thread_hidden', rows:function(){ if(!db.session) return []; var uid = db.session.id; return Object.keys(db.hidden||{}).map(function(tid){ return {id:uid+':'+tid, user_id:uid, thread_id:tid, hidden_at:db.hidden[tid]}; }); } },
   progress:     { table:'course_progress', rows:function(){ return (progressUnavailable || !db.session) ? [] : (db.progress||[]).filter(function(p){ return p.userId===db.session.id; }).map(progRow); } }
 };
 function progRow(o){ return {id:o.id, user_id:o.userId, course_id:o.courseId, data:stripKeys(o,['id','userId','courseId'])}; }
 var progressUnavailable = false;
-var SYNC_ORDER = ['candidates','companies','jobs','applications','threads','messages','notifications','progress'];
+var SYNC_ORDER = ['candidates','companies','jobs','applications','threads','messages','notifications','hidden','progress'];
 
 function savedPairs(){
   var out = {};
@@ -889,9 +898,10 @@ async function refreshData(scope, uidOverride){
   var n = emptyRemoteDB(); n.session = db.session; n.isAdmin = db.isAdmin;
   n.candidates = (rCand.data||[]).map(rowToObj);
   n.applications = (rApps.data||[]).map(rowToApp);
+  if(uid){ try{ var rh = await sb.from('thread_hidden').select('*'); (rh.data||[]).forEach(function(r){ n.hidden[r.thread_id] = r.hidden_at; }); }catch(e){} }
   var tmap = {};
   n.threads = (rThreads.data||[]).map(function(r){ var t = {id:r.id, companyId:r.company_id, candidateId:r.candidate_id, messages:[]}; tmap[r.id] = t; return t; });
-  msgRows.forEach(function(m){ var t = tmap[m.thread_id]; if(t) t.messages.push({id:m.id, from:m.sender_role, text:m.body, fecha:fmtDate(m.created_at)}); });
+  msgRows.forEach(function(m){ var t = tmap[m.thread_id]; if(t) t.messages.push({id:m.id, from:m.sender_role, text:m.body, fecha:fmtDate(m.created_at), ts:m.created_at}); });
   n.notifications = (rNotif.data||[]).map(function(r){ var d = r.data || {}; return {id:r.id, userId:r.user_id, text:d.text||'', leida:!!d.leida, fecha:fmtDate(r.created_at)}; });
   if(rProg.error){
     progressUnavailable = true;
@@ -1045,7 +1055,7 @@ function onRealtimeMessage(row){
   var t = db.threads.find(function(x){ return x.id===row.thread_id; });
   if(!t){ refreshData('mine').then(function(){ softRender(); }); return; }   /* alguien te escribió por primera vez */
   if(t.messages.some(function(m){ return m.id===row.id; })) return;          /* ya lo tenías (lo enviaste tú) */
-  t.messages.push({id:row.id, from:row.sender_role, text:row.body, fecha:fmtDate(row.created_at)});
+  t.messages.push({id:row.id, from:row.sender_role, text:row.body, fecha:fmtDate(row.created_at), ts:row.created_at});
   if(syncSnap.messages) syncSnap.messages[row.id] = '1';
   if((currentRoute()[0]||'')==='messages') softRender();
 }
@@ -1408,7 +1418,7 @@ function render(){
   else if(seg==='admin'){ if(SUPABASE_READY && db.isAdmin) loadAdminReports(); html = (SUPABASE_READY && db.isAdmin) ? layoutApp('admin','admin', viewAdmin()) : layoutAuth(viewAdminGate()); }
   else html = layoutPublic('<div class="wrap section"><div class="empty-state glass">'+icon('search',34)+'<strong>Página no encontrada</strong>Esa sección no existe.</div></div>');
 
-  root.innerHTML = html;
+  root.innerHTML = html + supportFabHTML();
   window.scrollTo(0,0);
   afterRenderHooks();
   hideBootLoader();
@@ -1558,7 +1568,7 @@ function layoutApp(role, active, content){
           '<div class="user-chip">'+avatarShown+'<span style="font-size:0.84rem;font-weight:600;" class="hide-mobile">'+esc(nameShown)+'</span></div>'+
         '</div>'+
       '</div></header>'+
-      '<div class="content-pad">'+((who && who.suspendida) ? '<div class="glass" style="padding:14px 18px;margin-bottom:18px;border-color:var(--danger);color:var(--danger);font-size:0.88rem;">Tu cuenta está suspendida por el equipo de Job-In. No puedes postularte, publicar ni enviar mensajes. Si crees que es un error, escríbenos.</div>' : '')+content+'</div>'+
+      '<div class="content-pad">'+((who && who.suspendida) ? '<div class="glass" style="padding:14px 18px;margin-bottom:18px;border-color:var(--danger);color:var(--danger);font-size:0.88rem;">Tu cuenta está suspendida por el equipo de Job-In. No puedes postularte, publicar ni escribir a otras personas. Si crees que es un error, usa el botón Soporte para escribirnos.</div>' : '')+content+'</div>'+
     '</div>'+
   '</div>';
 }
@@ -2840,18 +2850,78 @@ function threadAwaiting(t){
   if(last.id && String(last.id).indexOf('wm_')===0) return false;
   return last.from !== threadRole(t);
 }
-function awaitingCount(){ return db.session ? db.threads.filter(function(t){ return threadIsMine(t) && threadAwaiting(t); }).length : 0; }
+function awaitingCount(){ return db.session ? db.threads.filter(function(t){ return threadIsMine(t) && threadVisible(t) && threadAwaiting(t); }).length : 0; }
+/* ---- botón "Soporte": abre (o crea) tu chat con Equipo Job-In ---- */
+function supportThreadOf(){
+  return db.session ? db.threads.find(function(x){ return isSupportThread(x) && supportPersonId(x)===db.session.id; }) : null;
+}
+function supportFabHTML(){
+  var seg = currentRoute()[0] || '';
+  if(seg==='messages' || seg==='admin' || db.isAdmin) return '';
+  var st = supportThreadOf(), dot = !!(st && threadVisible(st) && threadAwaiting(st));
+  return '<button class="support-fab" onclick="openSupport()" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span>'+(dot?'<i class="support-dot"></i>':'')+'</button>';
+}
+var supportBusy = false;
+async function openSupport(){
+  if(!db.session){ showToast('Inicia sesión para escribir a soporte.'); go('#/login'); return; }
+  if(supportBusy) return;
+  supportBusy = true;
+  try{
+    var me = db.session, t = supportThreadOf();
+    if(!t){
+      if(!SUPABASE_READY){
+        var who = me.role==='candidate' ? currentCandidate() : currentCompany();
+        t = makeWelcomeThread(me.role, me.id, who ? who.nombre : '');
+        db.threads.push(t); saveDB();
+      } else {
+        showToast('Abriendo soporte…');
+        clearTimeout(syncTimer); syncTimer = null;
+        await syncNow();
+        var r = await sb.rpc('open_support_thread');
+        if(r.error){ showToast('No se pudo abrir soporte: '+r.error.message); return; }
+        await refreshData('mine');
+        t = supportThreadOf();
+        if(!t){ showToast('No se pudo abrir el chat de soporte. Intenta de nuevo.'); return; }
+      }
+    }
+    openThreadId = t.id;
+    go('#/messages/'+t.id);
+  } finally { supportBusy = false; }
+}
+
+/* ---- eliminar chats de MI bandeja (el otro lado no pierde nada) ---- */
+function tms(v){ var n = new Date(v).getTime(); return isNaN(n) ? 0 : n; }
+function threadVisible(t){
+  var h = (db.hidden||{})[t.id];
+  if(!h) return true;
+  return t.messages.some(function(m){ return tms(m.ts) > tms(h); });
+}
+function visibleMessages(t){
+  var h = (db.hidden||{})[t.id];
+  return h ? t.messages.filter(function(m){ return tms(m.ts) > tms(h); }) : t.messages;
+}
+function deleteThread(id){
+  var t = db.threads.find(function(x){ return x.id===id; });
+  if(!t || !db.session) return;
+  if(!confirm('¿Eliminar este chat de tu bandeja? Solo se borra para ti: la otra persona conserva la conversación. Si te vuelve a escribir, el chat reaparece sin los mensajes anteriores.')) return;
+  if(!db.hidden) db.hidden = {};
+  db.hidden[id] = new Date().toISOString();
+  if(openThreadId===id) openThreadId = null;
+  saveDB(); render(); showToast('Chat eliminado de tu bandeja');
+  if(SUPABASE_READY){ syncNow().then(function(){ return refreshData('mine'); }).then(function(){ softRender(); }).catch(function(){}); }
+}
 function awaitingSuffix(){ var n = awaitingCount(); return n ? ' ('+n+')' : ''; }
 
 function viewMessages(threadParam){
-  var myThreads = db.threads.filter(threadIsMine).sort(function(a,b){ return (threadAwaiting(b)?1:0) - (threadAwaiting(a)?1:0); });
+  var myThreads = db.threads.filter(function(t){ return threadIsMine(t) && (threadVisible(t) || t.id===threadParam); }).sort(function(a,b){ return (threadAwaiting(b)?1:0) - (threadAwaiting(a)?1:0); });
   if(threadParam) openThreadId = threadParam;
+  if(openThreadId && !myThreads.some(function(t){ return t.id===openThreadId; })) openThreadId = null;
   if(!openThreadId && myThreads.length) openThreadId = myThreads[0].id;
   var thread = myThreads.find(function(t){return t.id===openThreadId;});
   return '<div class="section-head"><h2>Mensajes</h2></div>'+
   '<div class="msg-layout glass">'+
     '<div class="thread-list">'+myThreads.map(function(t){
-      var name = threadPartnerName(t), last = t.messages[t.messages.length-1];
+      var name = threadPartnerName(t), vm = visibleMessages(t), last = vm[vm.length-1];
       return '<div class="thread-item '+(t.id===openThreadId?'active':'')+'" onclick="openThreadId=\''+t.id+'\';render()"><div class="avatar">'+esc(name[0]||'?')+'</div><div style="min-width:0;flex:1;"><div class="name">'+esc(name)+(adminAnswersSupport(t)?' <span class="pill" style="font-size:0.66rem;">Soporte</span>':'')+'</div><div class="preview">'+esc(last?last.text:'')+'</div></div>'+(threadAwaiting(t)?'<span class="icon-dot" style="position:static;flex-shrink:0;" title="Esperando tu respuesta"></span>':'')+'</div>';
     }).join('') + (!myThreads.length?'<div class="empty-state">'+icon('message',28)+'<strong>Sin conversaciones</strong></div>':'')+'</div>'+
     '<div class="chat-col">'+
@@ -2861,8 +2931,8 @@ function viewMessages(threadParam){
 }
 function renderChat(thread, role){
   var otherName = threadPartnerName(thread);
-  return '<div class="chat-head"><div class="avatar">'+esc(otherName[0]||'?')+'</div><div><div style="font-weight:700;">'+esc(otherName)+'</div>'+(adminAnswersSupport(thread)?'<div class="muted" style="font-size:0.74rem;">Respondes como Equipo Job-In</div>':'')+'</div></div>'+
-    '<div class="chat-body" id="chatBody">'+thread.messages.map(function(m){
+  return '<div class="chat-head"><div class="avatar">'+esc(otherName[0]||'?')+'</div><div><div style="font-weight:700;">'+esc(otherName)+'</div>'+(adminAnswersSupport(thread)?'<div class="muted" style="font-size:0.74rem;">Respondes como Equipo Job-In</div>':'')+'</div><button class="btn btn-danger btn-sm" style="margin-left:auto;" onclick="deleteThread(\''+thread.id+'\')">'+icon('trash',13)+' Eliminar chat</button></div>'+
+    '<div class="chat-body" id="chatBody">'+visibleMessages(thread).map(function(m){
       var mine = (role==='candidate' && m.from==='candidate') || (role==='company' && m.from==='company');
       return '<div class="bubble '+(mine?'me':'them')+'">'+esc(m.text)+'<span class="time">'+esc(m.fecha)+'</span></div>';
     }).join('')+'</div>'+
@@ -2884,14 +2954,15 @@ function sendMessage(threadId){
     return;
   }
   var meSusp = currentCandidate() || currentCompany();
-  if(meSusp && meSusp.suspendida){ showToast('Tu cuenta está suspendida y no puedes enviar mensajes.'); return; }
+  var thSup = db.threads.find(function(x){ return x.id===threadId; });
+  if(meSusp && meSusp.suspendida && !(thSup && isSupportThread(thSup))){ showToast('Tu cuenta está suspendida y solo puedes escribir a soporte.'); return; }
   if(text.length > 1000){ showToast('El mensaje es muy largo (máximo 1000 caracteres).'); return; }
   var nowTs = Date.now();
   if(nowTs - lastSendAt < 1500){ showToast('Espera un momento antes de enviar otro mensaje.'); return; }
   lastSendAt = nowTs;
   var thread = db.threads.find(function(t){return t.id===threadId;});
   var role = threadRole(thread);
-  thread.messages.push({id:genId('m'), from:role, text:text, fecha:'Ahora'});
+  thread.messages.push({id:genId('m'), from:role, text:text, fecha:'Ahora', ts:new Date().toISOString()});
   var otherId = role==='candidate' ? thread.companyId : thread.candidateId;
   var meName = role==='candidate' ? ((currentCandidate()||{}).nombre||'Un candidato') : ((currentCompany()||{}).nombre||'Una empresa');
   if(!isSupportThread(thread)) notify(otherId, 'Nuevo mensaje de '+meName+'.');   /* los avisos de soporte los crea la base de datos */
