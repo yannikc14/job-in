@@ -2856,10 +2856,9 @@ function supportThreadOf(){
   return db.session ? db.threads.find(function(x){ return isSupportThread(x) && supportPersonId(x)===db.session.id; }) : null;
 }
 function supportFabHTML(){
-  var seg = currentRoute()[0] || '';
-  if(seg==='messages' || seg==='admin' || db.isAdmin) return '';
   var st = supportThreadOf(), dot = !!(st && threadVisible(st) && threadAwaiting(st));
-  return '<button class="support-fab" onclick="openSupport()" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span>'+(dot?'<i class="support-dot"></i>':'')+'</button>';
+  var action = db.isAdmin ? "go('#/messages')" : "openSupport()";
+  return '<button class="support-fab" onclick="'+action+'" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span>'+(dot?'<i class="support-dot"></i>':'')+'</button>';
 }
 var supportBusy = false;
 async function openSupport(){
