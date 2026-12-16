@@ -449,7 +449,7 @@ footer.pub-footer{ border-top:1px solid var(--border); padding:44px 0 28px; marg
 .video-wrap iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; }
 
 /* ---------- Botón flotante de soporte ---------- */
-.support-fab{ position:fixed; right:22px; bottom:22px; z-index:90; display:inline-flex; align-items:center; gap:8px; padding:12px 18px; border-radius:999px; border:1px solid var(--accent); background:var(--bg-1); color:var(--accent); font-family:var(--font-d); font-weight:600; font-size:0.88rem; box-shadow:0 8px 30px rgba(0,0,0,0.45); transition:background .15s ease, color .15s ease; }
+.support-fab{ position:fixed; right:22px; bottom:22px; z-index:160; display:inline-flex; align-items:center; gap:8px; padding:12px 18px; border-radius:999px; border:1px solid var(--accent); background:var(--bg-1); color:var(--accent); font-family:var(--font-d); font-weight:600; font-size:0.88rem; box-shadow:0 8px 30px rgba(0,0,0,0.45); transition:background .15s ease, color .15s ease; }
 .support-fab:hover{ background:var(--accent); color:#05080A; }
 .support-dot{ position:absolute; top:-3px; right:-3px; width:12px; height:12px; border-radius:50%; background:var(--danger); border:2px solid var(--bg); }
 @media (max-width:720px){ .support-fab{ right:14px; bottom:14px; padding:12px; } .support-fab span{ display:none; } }
@@ -1366,6 +1366,7 @@ function render(){
   closeDrawers();
   if(remoteError){
     document.getElementById('root').innerHTML = layoutAuth(viewRemoteError());
+    mountSupportFab();
     hideBootLoader();
     return;
   }
@@ -1418,7 +1419,8 @@ function render(){
   else if(seg==='admin'){ if(SUPABASE_READY && db.isAdmin) loadAdminReports(); html = (SUPABASE_READY && db.isAdmin) ? layoutApp('admin','admin', viewAdmin()) : layoutAuth(viewAdminGate()); }
   else html = layoutPublic('<div class="wrap section"><div class="empty-state glass">'+icon('search',34)+'<strong>Página no encontrada</strong>Esa sección no existe.</div></div>');
 
-  root.innerHTML = html + supportFabHTML();
+  root.innerHTML = html;
+  mountSupportFab();
   window.scrollTo(0,0);
   afterRenderHooks();
   hideBootLoader();
@@ -2860,6 +2862,15 @@ function supportFabHTML(){
   var action = db.isAdmin ? "go('#/messages')" : "openSupport()";
   return '<button class="support-fab" onclick="'+action+'" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span>'+(dot?'<i class="support-dot"></i>':'')+'</button>';
 }
+function mountSupportFab(){
+  var host = document.getElementById('supportFabHost');
+  if(!host){ host = document.createElement('div'); host.id = 'supportFabHost'; document.body.appendChild(host); }
+  else if(host.parentNode !== document.body){ document.body.appendChild(host); }
+  var html;
+  try{ html = supportFabHTML(); }
+  catch(e){ console.error('Soporte:', e); html = '<button class="support-fab" onclick="openSupport()" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span></button>'; }
+  if(host.innerHTML !== html) host.innerHTML = html;
+}
 var supportBusy = false;
 async function openSupport(){
   if(!db.session){ showToast('Inicia sesión para escribir a soporte.'); go('#/login'); return; }
@@ -3895,6 +3906,8 @@ function toggleVerify(id){ var co=db.companies.find(function(x){return x.id===id
 /* ================= INIT ================= */
 if(!location.hash) location.hash = '#/';
 populateCityDatalist();
+mountSupportFab();
+setInterval(function(){ var h = document.getElementById('supportFabHost'); if(!h || !h.firstChild || h.parentNode !== document.body) mountSupportFab(); }, 1500);
 loadDB(function(){
   if(SUPABASE_READY){
     sb.auth.onAuthStateChange(function(event, session){
