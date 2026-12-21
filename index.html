@@ -279,19 +279,22 @@ header.app-top{ position:sticky; top:0; z-index:60; background:rgba(5,8,10,0.9);
 
 /* ---------- messages ---------- */
 .msg-layout{ display:grid; grid-template-columns:280px 1fr; height:calc(100vh - 130px); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
-.thread-list{ border-right:1px solid var(--border); overflow-y:auto; background:var(--bg-1); }
+.thread-list{ border-right:1px solid var(--border); overflow-y:auto; min-height:0; background:var(--bg-1); }
 .thread-item{ display:flex; gap:11px; padding:14px 16px; border-bottom:1px solid var(--border); align-items:center; }
 .thread-item:hover, .thread-item.active{ background:var(--card-hover); }
 .thread-item .name{ font-weight:700; font-size:0.9rem; }
 .thread-item .preview{ font-size:0.78rem; color:var(--gray-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; }
-.chat-col{ display:flex; flex-direction:column; }
-.chat-head{ padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; }
-.chat-body{ flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
+.chat-col{ display:flex; flex-direction:column; min-height:0; min-width:0; }
+.chat-head{ flex-shrink:0; padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; }
+.chat-body{ flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:20px; display:flex; flex-direction:column; gap:12px; }
 .bubble{ max-width:62%; padding:11px 15px; border-radius:14px; font-size:0.87rem; }
 .bubble.me{ align-self:flex-end; background:var(--accent); color:#05080A; border-bottom-right-radius:4px; }
 .bubble.them{ align-self:flex-start; background:var(--bg-1); border:1px solid var(--border); border-bottom-left-radius:4px; }
 .bubble .time{ display:block; font-size:0.68rem; opacity:0.6; margin-top:4px; }
-.chat-input{ display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--border); }
+.chat-input{ flex-shrink:0; display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--border); }
+.chat-del{ margin-left:auto; flex-shrink:0; }
+.chat-del:hover{ color:var(--danger); }
+body.route-messages .msg-layout{ height:calc(100vh - 215px); height:calc(100dvh - 215px); min-height:380px; }
 .chat-input input{ flex:1; background:var(--bg-1); border:1px solid var(--border-strong); border-radius:10px; padding:11px 14px; color:var(--white); }
 
 /* ---------- notifications ---------- */
@@ -350,6 +353,11 @@ header.app-top{ position:sticky; top:0; z-index:60; background:rgba(5,8,10,0.9);
 .checkrow label{ display:flex; align-items:center; gap:7px; }
 
 /* ---------- toast / empty state ---------- */
+.support-fab{ position:fixed; right:22px; bottom:22px; z-index:160; display:inline-flex; align-items:center; gap:8px; background:var(--bg-1); color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:12px 18px; font-family:var(--font-d); font-weight:700; font-size:0.9rem; box-shadow:0 8px 30px rgba(0,0,0,0.5); transition:transform .12s ease, background .15s ease; }
+.support-fab:hover{ background:var(--accent-dim); }
+.support-fab:active{ transform:scale(0.96); }
+.support-dot{ position:absolute; top:-3px; right:-3px; width:12px; height:12px; border-radius:50%; background:var(--danger); border:2px solid var(--bg); }
+@media (max-width:720px){ .support-fab{ right:14px; bottom:14px; padding:11px 14px; } }
 .toast{ position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(24px); background:var(--accent); color:#05080A; font-family:var(--font-d); font-weight:700; padding:13px 24px; border-radius:10px; font-size:0.88rem; opacity:0; pointer-events:none; transition:.25s ease; z-index:400; box-shadow:0 10px 40px rgba(0,0,0,0.4);}
 .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
 .empty-state{ padding:60px 24px; text-align:center; color:var(--gray); }
@@ -399,8 +407,8 @@ footer.pub-footer{ border-top:1px solid var(--border); padding:44px 0 28px; marg
   .jd-body{ grid-template-columns:1fr; }
   .jd-info-grid{ grid-template-columns:1fr 1fr; }
   .cv-layout{ grid-template-columns:1fr; }
-  .msg-layout{ grid-template-columns:1fr; height:auto; }
-  .thread-list{ max-height:220px; }
+  .msg-layout{ grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }
+  .thread-list{ max-height:120px; border-right:none; border-bottom:1px solid var(--border); }
   .foot-grid{ grid-template-columns:1fr 1fr; }
   .kanban{ grid-template-columns:repeat(6,220px); }
 }
@@ -699,7 +707,7 @@ var syncSnap = {};
 
 function genId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function fmtDate(iso){ try{ return new Date(iso).toLocaleDateString('es-CO',{day:'2-digit',month:'short'}); }catch(e){ return ''; } }
-function emptyRemoteDB(){ return {session:null, isAdmin:false, candidates:[], companies:[], jobs:[], applications:[], threads:[], notifications:[], savedJobs:{}, progress:[]}; }
+function emptyRemoteDB(){ return {hidden:{}, session:null, isAdmin:false, candidates:[], companies:[], jobs:[], applications:[], threads:[], notifications:[], savedJobs:{}, progress:[]}; }
 
 /* ---------- Modo local (sin Supabase): todo en localStorage, como antes ---------- */
 function loadDB(cb){
@@ -891,7 +899,7 @@ async function refreshData(scope, uidOverride){
   n.applications = (rApps.data||[]).map(rowToApp);
   var tmap = {};
   n.threads = (rThreads.data||[]).map(function(r){ var t = {id:r.id, companyId:r.company_id, candidateId:r.candidate_id, messages:[]}; tmap[r.id] = t; return t; });
-  msgRows.forEach(function(m){ var t = tmap[m.thread_id]; if(t) t.messages.push({id:m.id, from:m.sender_role, text:m.body, fecha:fmtDate(m.created_at)}); });
+  msgRows.forEach(function(m){ var t = tmap[m.thread_id]; if(t) t.messages.push({id:m.id, from:m.sender_role, text:m.body, fecha:fmtDate(m.created_at), ts:m.created_at}); });
   n.notifications = (rNotif.data||[]).map(function(r){ var d = r.data || {}; return {id:r.id, userId:r.user_id, text:d.text||'', leida:!!d.leida, fecha:fmtDate(r.created_at)}; });
   if(rProg.error){
     progressUnavailable = true;
@@ -927,6 +935,13 @@ async function refreshData(scope, uidOverride){
       var rpv = await sb.from('company_private').select('*').eq('id', uid).maybeSingle();
       var ownC = n.companies.find(function(x){ return x.id===uid; });
       if(rpv && rpv.data && ownC){ if(rpv.data.correo) ownC.correo = rpv.data.correo; if(rpv.data.telefono) ownC.telefono = rpv.data.telefono; }
+    }catch(e){}
+  }
+  n.hidden = db.hidden || {};
+  if(uid){
+    try{
+      var rh = await sb.from('thread_hidden').select('thread_id,hidden_at');
+      if(!rh.error && rh.data){ n.hidden = {}; rh.data.forEach(function(r){ n.hidden[r.thread_id] = r.hidden_at; }); }
     }catch(e){}
   }
   db = n;
@@ -1018,8 +1033,10 @@ function softRender(){
   var chat = document.getElementById('chatInput');
   var chatVal = chat ? chat.value : '', hadFocus = !!(ae && ae.id==='chatInput');
   var y = window.scrollY;
+  var cb = document.getElementById('chatBody'), cbTop = cb ? cb.scrollTop : 0, cbAtEnd = cb ? (cb.scrollHeight - cb.scrollTop - cb.clientHeight < 60) : true;
   render();
   window.scrollTo(0, y);
+  var cb2 = document.getElementById('chatBody'); if(cb && cb2 && !cbAtEnd) cb2.scrollTop = cbTop;
   if(chatVal){ var c2 = document.getElementById('chatInput'); if(c2){ c2.value = chatVal; if(hadFocus) c2.focus(); } }
 }
 /* ---------------- Chat y avisos en tiempo real (Supabase Realtime) ---------------- */
@@ -1045,7 +1062,7 @@ function onRealtimeMessage(row){
   var t = db.threads.find(function(x){ return x.id===row.thread_id; });
   if(!t){ refreshData('mine').then(function(){ softRender(); }); return; }   /* alguien te escribió por primera vez */
   if(t.messages.some(function(m){ return m.id===row.id; })) return;          /* ya lo tenías (lo enviaste tú) */
-  t.messages.push({id:row.id, from:row.sender_role, text:row.body, fecha:fmtDate(row.created_at)});
+  t.messages.push({id:row.id, from:row.sender_role, text:row.body, fecha:fmtDate(row.created_at), ts:row.created_at});
   if(syncSnap.messages) syncSnap.messages[row.id] = '1';
   if((currentRoute()[0]||'')==='messages') softRender();
 }
@@ -1356,6 +1373,7 @@ function render(){
   closeDrawers();
   if(remoteError){
     document.getElementById('root').innerHTML = layoutAuth(viewRemoteError());
+    mountSupportFab();
     hideBootLoader();
     return;
   }
@@ -1409,6 +1427,8 @@ function render(){
   else html = layoutPublic('<div class="wrap section"><div class="empty-state glass">'+icon('search',34)+'<strong>Página no encontrada</strong>Esa sección no existe.</div></div>');
 
   root.innerHTML = html;
+  document.body.classList.toggle('route-messages', seg==='messages');
+  mountSupportFab();
   window.scrollTo(0,0);
   afterRenderHooks();
   hideBootLoader();
@@ -2834,24 +2854,75 @@ function threadPartnerName(t){
   var cd = candidateById(t.candidateId); return cd ? (cd.nombre+' '+(cd.apellido||'')).trim() : 'Candidato';
 }
 /* "esperando tu respuesta": el último mensaje es de la otra parte (los saludos automáticos no cuentan) */
+var reopenedThreads = {};
+function hiddenAt(t){ var h = db.hidden && db.hidden[t.id]; var n = h ? new Date(h).getTime() : 0; return isNaN(n) ? 0 : n; }
+/* mensajes que esta persona puede ver: si eliminó el chat, solo los posteriores a ese momento */
+function threadMsgs(t){ var h = hiddenAt(t); if(!h) return t.messages; return t.messages.filter(function(m){ return m.ts && new Date(m.ts).getTime() > h; }); }
+function threadVisible(t){ return !hiddenAt(t) || !!reopenedThreads[t.id] || threadMsgs(t).length>0; }
 function threadAwaiting(t){
-  var last = t.messages[t.messages.length-1];
+  var ms = threadMsgs(t), last = ms[ms.length-1];
   if(!last) return false;
   if(last.id && String(last.id).indexOf('wm_')===0) return false;
   return last.from !== threadRole(t);
 }
-function awaitingCount(){ return db.session ? db.threads.filter(function(t){ return threadIsMine(t) && threadAwaiting(t); }).length : 0; }
+function awaitingCount(){ return db.session ? db.threads.filter(function(t){ return threadIsMine(t) && threadVisible(t) && threadAwaiting(t); }).length : 0; }
+/* ---------- Botón flotante de Soporte (siempre visible, vive fuera de #root) ---------- */
+function supportThreadOf(){
+  if(!db || !db.session || !db.threads) return null;
+  var id = db.session.id;
+  return db.threads.find(function(t){ return (t.companyId===SUPPORT_CO && t.candidateId===id) || (t.candidateId===SUPPORT_CD && t.companyId===id); }) || null;
+}
+function supportFabHTML(){
+  var st = supportThreadOf(), dot = !!(st && threadVisible(st) && threadAwaiting(st));
+  var action = (db && db.isAdmin) ? "go('#/messages')" : "openSupport()";
+  return '<button class="support-fab" onclick="'+action+'" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span>'+(dot?'<i class="support-dot"></i>':'')+'</button>';
+}
+function mountSupportFab(){
+  var host = document.getElementById('supportFabHost');
+  if(!host){ host = document.createElement('div'); host.id = 'supportFabHost'; document.body.appendChild(host); }
+  else if(host.parentNode !== document.body){ document.body.appendChild(host); }
+  var html;
+  try{ html = supportFabHTML(); }
+  catch(e){ console.error('Soporte:', e); html = '<button class="support-fab" onclick="openSupport()" title="Contactar soporte">'+icon('message',18)+'<span>Soporte</span></button>'; }
+  if(host.innerHTML !== html) host.innerHTML = html;
+}
+var supportBusy = false;
+async function openSupport(){
+  if(!db.session){ showToast('Inicia sesión para escribir a soporte.'); go('#/login'); return; }
+  if(db.isAdmin){ go('#/messages'); return; }
+  if(supportBusy) return;
+  var t = supportThreadOf();
+  if(!t){
+    if(SUPABASE_READY){
+      supportBusy = true;
+      try{
+        var r = await sb.rpc('open_support_thread');
+        if(r.error){ showToast(r.error.message || 'No se pudo abrir el chat de soporte.'); return; }
+        try{ await refreshData('mine'); }catch(e){}
+        t = supportThreadOf();
+        if(!t && r.data) t = { id:r.data };
+      } finally { supportBusy = false; }
+    } else {
+      t = makeWelcomeThread(db.session.role, db.session.id, (currentCandidate()||{}).nombre || '');
+      db.threads.push(t); saveDB();
+    }
+  }
+  if(!t){ showToast('No se pudo abrir el chat de soporte.'); return; }
+  openThreadId = t.id;
+  go('#/messages/'+t.id);
+}
 function awaitingSuffix(){ var n = awaitingCount(); return n ? ' ('+n+')' : ''; }
 
 function viewMessages(threadParam){
-  var myThreads = db.threads.filter(threadIsMine).sort(function(a,b){ return (threadAwaiting(b)?1:0) - (threadAwaiting(a)?1:0); });
+  if(threadParam) reopenedThreads[threadParam] = true;
+  var myThreads = db.threads.filter(function(t){ return threadIsMine(t) && threadVisible(t); }).sort(function(a,b){ return (threadAwaiting(b)?1:0) - (threadAwaiting(a)?1:0); });
   if(threadParam) openThreadId = threadParam;
   if(!openThreadId && myThreads.length) openThreadId = myThreads[0].id;
   var thread = myThreads.find(function(t){return t.id===openThreadId;});
   return '<div class="section-head"><h2>Mensajes</h2></div>'+
   '<div class="msg-layout glass">'+
     '<div class="thread-list">'+myThreads.map(function(t){
-      var name = threadPartnerName(t), last = t.messages[t.messages.length-1];
+      var name = threadPartnerName(t), tm = threadMsgs(t), last = tm[tm.length-1];
       return '<div class="thread-item '+(t.id===openThreadId?'active':'')+'" onclick="openThreadId=\''+t.id+'\';render()"><div class="avatar">'+esc(name[0]||'?')+'</div><div style="min-width:0;flex:1;"><div class="name">'+esc(name)+(adminAnswersSupport(t)?' <span class="pill" style="font-size:0.66rem;">Soporte</span>':'')+'</div><div class="preview">'+esc(last?last.text:'')+'</div></div>'+(threadAwaiting(t)?'<span class="icon-dot" style="position:static;flex-shrink:0;" title="Esperando tu respuesta"></span>':'')+'</div>';
     }).join('') + (!myThreads.length?'<div class="empty-state">'+icon('message',28)+'<strong>Sin conversaciones</strong></div>':'')+'</div>'+
     '<div class="chat-col">'+
@@ -2859,10 +2930,25 @@ function viewMessages(threadParam){
     '</div>'+
   '</div>';
 }
+async function deleteChat(id){
+  var t = db.threads.find(function(x){ return x.id===id; });
+  if(!t || !db.session) return;
+  if(!confirm('¿Eliminar este chat de tu bandeja? La otra persona conserva la conversación. Si te vuelven a escribir, el chat reaparecerá solo con los mensajes nuevos.')) return;
+  var uid = db.session.id, stamp = new Date().toISOString();
+  if(SUPABASE_READY){
+    var r = await sb.from('thread_hidden').upsert({id:uid+':'+id, user_id:uid, thread_id:id}).select();
+    if(r.error){ showToast('No se pudo eliminar el chat: '+r.error.message); return; }
+    if(r.data && r.data[0] && r.data[0].hidden_at) stamp = r.data[0].hidden_at;
+  }
+  if(!db.hidden) db.hidden = {};
+  db.hidden[id] = stamp; delete reopenedThreads[id];
+  if(openThreadId===id) openThreadId = null;
+  saveDB(); render(); showToast('Chat eliminado de tu bandeja');
+}
 function renderChat(thread, role){
   var otherName = threadPartnerName(thread);
-  return '<div class="chat-head"><div class="avatar">'+esc(otherName[0]||'?')+'</div><div><div style="font-weight:700;">'+esc(otherName)+'</div>'+(adminAnswersSupport(thread)?'<div class="muted" style="font-size:0.74rem;">Respondes como Equipo Job-In</div>':'')+'</div></div>'+
-    '<div class="chat-body" id="chatBody">'+thread.messages.map(function(m){
+  return '<div class="chat-head"><div class="avatar">'+esc(otherName[0]||'?')+'</div><div><div style="font-weight:700;">'+esc(otherName)+'</div>'+(adminAnswersSupport(thread)?'<div class="muted" style="font-size:0.74rem;">Respondes como Equipo Job-In</div>':'')+'</div><button class="icon-btn chat-del" title="Eliminar chat" onclick="deleteChat(\''+thread.id+'\')">'+icon('trash',18)+'</button></div>'+
+    '<div class="chat-body" id="chatBody">'+(threadMsgs(thread).length ? '' : '<div class="muted" style="margin:auto;font-size:0.86rem;text-align:center;">Aún no hay mensajes. Escribe el primero.</div>')+threadMsgs(thread).map(function(m){
       var mine = (role==='candidate' && m.from==='candidate') || (role==='company' && m.from==='company');
       return '<div class="bubble '+(mine?'me':'them')+'">'+esc(m.text)+'<span class="time">'+esc(m.fecha)+'</span></div>';
     }).join('')+'</div>'+
@@ -2891,7 +2977,7 @@ function sendMessage(threadId){
   lastSendAt = nowTs;
   var thread = db.threads.find(function(t){return t.id===threadId;});
   var role = threadRole(thread);
-  thread.messages.push({id:genId('m'), from:role, text:text, fecha:'Ahora'});
+  thread.messages.push({id:genId('m'), from:role, text:text, fecha:'Ahora', ts:new Date().toISOString()});
   var otherId = role==='candidate' ? thread.companyId : thread.candidateId;
   var meName = role==='candidate' ? ((currentCandidate()||{}).nombre||'Un candidato') : ((currentCompany()||{}).nombre||'Una empresa');
   if(!isSupportThread(thread)) notify(otherId, 'Nuevo mensaje de '+meName+'.');   /* los avisos de soporte los crea la base de datos */
@@ -3825,6 +3911,8 @@ function toggleVerify(id){ var co=db.companies.find(function(x){return x.id===id
 /* ================= INIT ================= */
 if(!location.hash) location.hash = '#/';
 populateCityDatalist();
+mountSupportFab();
+setInterval(function(){ var h = document.getElementById('supportFabHost'); if(!h || !h.firstChild || h.parentNode !== document.body) mountSupportFab(); }, 1500);
 loadDB(function(){
   if(SUPABASE_READY){
     sb.auth.onAuthStateChange(function(event, session){
